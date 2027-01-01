@@ -4,6 +4,11 @@
 #include<unordered_map>
 #include<vector>
 #include<algorithm>
+#include<ctime>
+#include<sstream>
+#include<time.h>
+#include<deque>
+
 
 struct LogEntry {
 std::string ip;
@@ -56,7 +61,46 @@ bool parseLine(const std::string& line, LogEntry& entry){
 
 }
 
-int main(int argc, char* argv[]){
+ long long parseTimestamp(const std::string ts){
+    if(ts.size()<20) return -1;
+    //16/Dec/2025:23:52:00 +0530
+    int day = std::stoi(ts.substr(0, 2));          // "16"   -> 16
+    std::string month_str = ts.substr(3, 3);       // "Dec"
+    int year = std::stoi(ts.substr(7, 4));         // "2025" -> 2025
+    int hour = std::stoi(ts.substr(12, 2));        // "23"   -> 23
+    int minute = std::stoi(ts.substr(15, 2));      // "52"   -> 52
+    int second = std::stoi(ts.substr(18, 2));      // "00"   -> 0
+
+    //now converting months to its integer 0-11
+    static const std::unordered_map<std::string,int> months={
+        {"Jan", 0}, {"Feb", 1}, {"Mar", 2},  {"Apr", 3},
+        {"May", 4}, {"Jun", 5}, {"Jul", 6},  {"Aug", 7},
+        {"Sep", 8}, {"Oct", 9}, {"Nov", 10}, {"Dec", 11}
+    };
+    //as map is constant cannot use [] sp using .find()
+    auto it=months.find(month_str);
+    if(it==months.end()) return -1;
+    int month= it->second;
+
+    std::tm t{};
+
+    t.tm_mday=day;
+    t.tm_mon=month;
+    t.tm_year=year-1900; //as tm counts years since 1900
+    t.tm_hour=hour;
+    t.tm_min = minute;
+    t.tm_sec = second;
+
+    t.tm_isdst=-1; //prevents dst from randomly shifting a timestamp by an hour.
+    return static_cast<long long>(std::mktime(&t));
+
+ }
+
+ struct IPState {
+    std::deque<long long> timestamps;
+    bool in_burst =false;
+ };
+ int main(int argc, char* argv[]){
     if(argc<2){
         std::cout<<"Usage: ./ <logfile>\n";
         return 1;
@@ -71,21 +115,44 @@ int main(int argc, char* argv[]){
     std::string line;
     std::unordered_map<int,int> status_counts;
     std::unordered_map<std::string,int> endpoint_errors;
+    std::unordered_map<std::string,IPState> ip_trackers;
+    std::vector<std::string>alerts; //saves each burst message to print in summary at the end...
+
     int total_requests=0;
     while(std::getline(file,line)){
         LogEntry entry;
     if(parseLine(line,entry)){
       status_counts[entry.status]++;
       if(entry.status>=400) {
-        endpoint_errors[entry.endpoint]++;
-        
+        endpoint_errors[entry.endpoint]++;     
       }
+
       total_requests++;
+
+      long long current_time=parseTimestamp(entry.timestamp);
+      if(current_time !=-1) {
+        IPState& state = ip_trackers[entry.ip];
+
+        while(!state.timestamps.empty() && current_time-state.timestamps.front()>60){
+            state.timestamps.pop_front();
+        }
+        state.timestamps.push_back(current_time);
+
+        if(state.timestamps.size()>10 && !state.in_burst){
+            alerts.push_back("BURST ALERT OF IP:"+entry.ip+"exceeded 10 requests in 60 seconds");
+            state.in_burst=true;
+        }
+
+        else if(state.timestamps.size()<=10){
+            state.in_burst=false;
+        }
+      }
     }
         // if(!line.empty()){
         //     total_requests++;
         // }
-    }
+    } //while loop ended
+    
     std::cout<<"Total requests are "<<total_requests<<"\n";
     for(const auto& pair :status_counts){
         std::cout<<"Code "<<pair.first<<" has status count: "<<pair.second<<"\n";
@@ -101,4 +168,12 @@ int main(int argc, char* argv[]){
         std::cout<<"Endpoint "<<error_list[i].first<<" has in total "<<error_list[i].second<<" number of errors. \n";
 
     }
+
+    std::cout << "\nBurst Alerts (" << alerts.size() << "):\n";
+    for (const auto& alert : alerts) {
+    std::cout << alert << "\n";
+    }
+
+
+
 }
