@@ -8,7 +8,7 @@
 #include<sstream>
 #include<time.h>
 #include<deque>
-
+#include<chrono>
 
 struct LogEntry {
 std::string ip;
@@ -119,6 +119,7 @@ bool parseLine(const std::string& line, LogEntry& entry){
     std::vector<std::string>alerts; //saves each burst message to print in summary at the end...
 
     int total_requests=0;
+    auto start=std::chrono::high_resolution_clock::now();
     while(std::getline(file,line)){
         LogEntry entry;
     if(parseLine(line,entry)){
@@ -153,6 +154,8 @@ bool parseLine(const std::string& line, LogEntry& entry){
         // }
     } //while loop ended
     
+    auto end =std::chrono::high_resolution_clock::now();
+    double seconds_took=std::chrono::duration<double>(end-start).count();
     std::cout<<"Total requests are "<<total_requests<<"\n";
     for(const auto& pair :status_counts){
         std::cout<<"Code "<<pair.first<<" has status count: "<<pair.second<<"\n";
@@ -174,6 +177,9 @@ bool parseLine(const std::string& line, LogEntry& entry){
     std::cout << alert << "\n";
     }
 
-
+    std::cout<<"\nProcessed in"<<seconds_took<<" seconds\n";
+    if(seconds_took>0){
+        std::cout<<"Throughput: "<< static_cast<long long>(total_requests/seconds_took) <<"lines/sec\n";
+    }
 
 }
